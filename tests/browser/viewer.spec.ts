@@ -227,3 +227,87 @@ test('关系标签避开彼此与正文，窄屏收起的标签仍可从列表�
   await page.locator('#relation-list').click(); await expect(page.locator('#details h2')).toHaveText('实体关系 · 4');
   await expect(page.locator('#details > .related-link')).toHaveCount(13);
 });
+
+test('离线自动布局可用键盘切换，重排卡片和实线路径并恢复当前阅读位置', async ({ page, context, browserName }, info) => {
+  const isolation = await isolateFileContext(context, browserName);
+  await page.goto(pathToFileURL(resolve('artifacts/minifs-architecture/map.html')).href);
+  const toggle = page.getByRole('button', { name: '自动布局', exact: true });
+  const stage = page.locator('#stage');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.summary-card')).toHaveCount(4);
+  await page.locator('[data-node="n-entry"] .card-title').click();
+  const details = await page.locator('#details').innerText(), outline = await page.locator('#outline').innerText();
+  const geometry = () => stage.evaluate(el => ({
+    cards: [...el.querySelectorAll<HTMLElement>('.summary-card')].map(c => [c.dataset.node, c.style.left, c.style.top, c.style.width, c.style.height]),
+    paths: [...el.querySelectorAll<SVGPathElement>('#edge-lines path')].map(p => [p.dataset.edge, p.getAttribute('d')]),
+    expanded: el.getAttribute('data-expanded'), frontier: el.getAttribute('data-frontier'),
+    zoom: el.querySelector('#zoom-level')!.textContent,
+  }));
+  const initial = await geometry();
+  await toggle.focus(); await page.keyboard.press('Space');
+  await expect(toggle).toBeFocused(); await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  const arranged = await geometry();
+  expect(arranged.cards.map(c => c[0])).toEqual(initial.cards.map(c => c[0]));
+  expect(arranged.paths.map(p => p[0])).toEqual(initial.paths.map(p => p[0]));
+  expect(arranged.cards).not.toEqual(initial.cards); expect(arranged.paths).not.toEqual(initial.paths);
+  expect([arranged.expanded, arranged.frontier, arranged.zoom]).toEqual([initial.expanded, initial.frontier, initial.zoom]);
+  expect(await page.locator('#details').innerText()).toBe(details);
+  expect(await page.locator('#outline').innerText()).toBe(outline);
+  await page.keyboard.press('Enter'); await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  expect(await geometry()).toEqual(initial);
+  await toggle.click(); expect(await geometry()).toEqual(arranged);
+  const label = page.locator('.edge-label.relation:visible').first();
+  await label.focus(); await expect(page.locator('#edge-lines path.highlighted')).toHaveCount(1);
+  await page.keyboard.press('Enter'); await expect(page.locator('#details .relation-member').first()).toBeVisible();
+  const members = await page.locator('#details .relation-member').allTextContents();
+  await toggle.click(); expect(await page.locator('#details .relation-member').allTextContents()).toEqual(members);
+  expect(isolation.blockedRequests).toEqual([]);
+  await info.attach('MiniFS 布局前后坐标与实际路径', { body: JSON.stringify({ initial, arranged }, null, 2), contentType: 'application/json' });
+});
+
+test('窄屏自动布局保留隐藏状态，展开函数后显示局部流程与视口外关系', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 840 });
+  await page.goto(url);
+  const toggle = page.getByRole('button', { name: '自动布局', exact: true });
+  await toggle.scrollIntoViewIfNeeded();
+  await expect(toggle).toBeInViewport();
+  await page.getByRole('button', { name: '隐藏连线' }).click();
+  await toggle.click(); await expect(toggle).toHaveText('自动布局 · 开');
+  await expect(page.locator('#edge-lines path:visible')).toHaveCount(0);
+  await page.locator('[data-outline-node="n-entry"]').click();
+  await page.locator('[data-outline-node="n-open"]').click();
+  await expect(page.locator('#details h2')).toHaveText('minifs_open');
+  await page.getByRole('button', { name: '显示连线' }).click();
+  const flow = page.locator('#edge-lines .flow').first();
+  // A straight SVG stroke has a zero-area geometric bounding box.
+  await expect(flow).toHaveCSS('visibility', 'visible');
+  expect(await flow.evaluate(p => (p as SVGPathElement).getTotalLength())).toBeGreaterThan(0);
+  await expect(page.locator('#edge-labels .relation').first()).toHaveAttribute('aria-label', /视口外/);
+  const before = await page.locator('#edge-lines .flow').first().getAttribute('d');
+  await page.getByRole('button', { name: '放大' }).click();
+  await expect(page.locator('#edge-lines .flow').first()).not.toHaveAttribute('d', before!);
+  await toggle.focus(); await page.keyboard.press('Space');
+  await expect(toggle).toHaveText('自动布局 · 关');
+  await expect(page.locator('#details h2')).toHaveText('minifs_open');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('放大后切换布局会固定所选卡片上的阅读位置，再切回精确恢复相机', async ({ page }) => {
+  const architecture = pathToFileURL(resolve('artifacts/minifs-architecture/map.html')).href;
+  await page.goto(architecture);
+  const card = page.locator('[data-node="n-lifetime"]');
+  await card.locator('.card-title').click();
+  await page.getByRole('button', { name: '放大' }).click();
+  await expect(page.locator('#zoom-level')).toHaveText('103%');
+  const stage = page.locator('#stage'), toggle = page.getByRole('button', { name: '自动布局' });
+  const viewport = (await stage.boundingBox())!, cx = viewport.x + viewport.width / 2, cy = viewport.y + viewport.height / 2;
+  const before = (await card.boundingBox())!, zoom = await page.locator('#zoom-level').innerText();
+  const fx = Math.max(0, Math.min(1, (cx - before.x) / before.width)), fy = Math.max(0, Math.min(1, (cy - before.y) / before.height));
+  await toggle.click();
+  const after = (await card.boundingBox())!;
+  expect(Math.abs((before.x + before.width * fx) - (after.x + after.width * fx))).toBeLessThan(1);
+  expect(Math.abs((before.y + before.height * fy) - (after.y + after.height * fy))).toBeLessThan(1);
+  expect(await page.locator('#zoom-level').innerText()).toBe(zoom);
+  await toggle.click();
+  expect(await card.boundingBox()).toEqual(before);
+});
