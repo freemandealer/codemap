@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
@@ -196,6 +196,79 @@ test('静态托管 iframe 默认归还页面滚动，激活后缩放，Escape �
 test('桌面概览与源码截图', async ({ page }, info) => {
   await page.goto(url); await page.screenshot({ path: `artifacts/browser/${info.project.name}-overview.png` });
   await page.goto(url + '#v=1&node=n-open'); await page.screenshot({ path: `artifacts/browser/${info.project.name}-source.png` });
+});
+
+// Click an exposed segment of the routed SVG line, clear of its label and crossings.
+function pointOnStroke(locator: Locator) {
+  return locator.evaluate((path: SVGPathElement) => {
+    const transform = path.getScreenCTM()!, length = path.getTotalLength();
+    for (let distance = 2; distance < length - 2; distance += 2) {
+      const point = path.getPointAtLength(distance).matrixTransform(transform);
+      const x = Math.round(point.x), y = Math.round(point.y);
+      if (document.elementFromPoint(x, y) === path) return { x, y };
+    }
+    throw new Error(`No exposed stroke for ${path.dataset.edge}`);
+  });
+}
+
+function strokeRGB(locator: Locator) {
+  return locator.evaluate(path => {
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    ctx.fillStyle = getComputedStyle(path).stroke;
+    ctx.fillRect(0, 0, 1, 1);
+    return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3));
+  });
+}
+
+test('点击关系线后保留原色高亮，拖动画布、切换主题和选择下一条线', async ({ page }) => {
+  await page.goto(url);
+  const failure = page.locator('#edge-lines [data-edge="edge:r-open-release"]');
+  const allocate = page.locator('#edge-lines [data-edge="edge:r-open-allocate"]');
+  const label = page.locator('#edge-labels [data-edge="edge:r-open-release"]');
+  const selected = page.locator('#edge-lines path.selected');
+  const arrow = page.locator('#selected-arrow path');
+  const theme = page.getByRole('button', { name: '切换配色' });
+  const original = await strokeRGB(failure);
+  await theme.click();
+  const originalDark = await strokeRGB(failure);
+  await theme.click();
+  const point = await pointOnStroke(failure);
+  await page.mouse.click(point.x, point.y);
+  await expect(label).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#details .relation-member')).toHaveAttribute('data-relation', 'r-open-release');
+  const light = await strokeRGB(failure);
+  expect(light.every((value, i) => value < original[i])).toBe(true);
+  expect(light[0]).toBeGreaterThan(light[1]); // The failure line keeps its warm hue.
+  await expect(arrow).toHaveCSS('fill', await failure.evaluate(path => getComputedStyle(path).stroke));
+
+  await theme.click();
+  const dark = await strokeRGB(failure);
+  expect(dark.every((value, i) => value > originalDark[i])).toBe(true);
+  expect(dark[0]).toBeGreaterThan(dark[1]);
+  await expect(arrow).toHaveCSS('fill', await failure.evaluate(path => getComputedStyle(path).stroke));
+
+  const route = await failure.getAttribute('d');
+  const start = await pointOnStroke(allocate);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 38, start.y + 24, { steps: 5 });
+  await page.mouse.up();
+  await expect(failure).not.toHaveAttribute('d', route!);
+  await expect(selected).toHaveAttribute('data-edge', 'edge:r-open-release');
+  expect(await strokeRGB(failure)).toEqual(dark);
+  await page.locator('[data-node="n-entry"] .card-title').click();
+  await expect(selected).toHaveAttribute('data-edge', 'edge:r-open-release');
+
+  const next = await pointOnStroke(allocate);
+  await page.mouse.click(next.x, next.y);
+  await expect(selected).toHaveAttribute('data-edge', 'edge:r-open-allocate');
+  await expect(label).toHaveAttribute('aria-pressed', 'false');
+  expect(await strokeRGB(failure)).toEqual(originalDark);
+  await label.focus();
+  await page.keyboard.press('Enter');
+  await theme.click();
+  await expect(selected).toHaveAttribute('data-edge', 'edge:r-open-release');
+  expect(await strokeRGB(failure)).toEqual(light);
 });
 
 test('关系标签避开彼此与正文，窄屏收起的标签仍可从列表读取', async ({ page }, info) => {
