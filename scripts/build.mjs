@@ -1,7 +1,10 @@
 import { build } from 'esbuild';
-import { mkdir, copyFile, chmod } from 'node:fs/promises';
+import { mkdir, copyFile, chmod, readFile } from 'node:fs/promises';
 await mkdir('dist', { recursive: true });
-await build({ entryPoints: ['src/viewer/viewer.ts'], outfile: 'dist/viewer.js', bundle: true, minify: true, target: 'es2022', format: 'iife', legalComments: 'inline' });
+// Each generated HTML carries its own copy of the syntax highlighter.
+const viewerLicenses = await Promise.all(['lowlight/license', 'highlight.js/LICENSE', 'devlop/license'].map(async path =>
+  `${path}\n${await readFile(`node_modules/${path}`, 'utf8')}`));
+await build({ entryPoints: ['src/viewer/viewer.ts'], outfile: 'dist/viewer.js', bundle: true, minify: true, target: 'es2022', format: 'iife', legalComments: 'inline', banner: { js: `/*!\n${viewerLicenses.join('\n')}*/` } });
 await copyFile('src/viewer/viewer.css', 'dist/viewer.css');
 await build({ entryPoints: ['src/cli.ts', 'src/index.ts'], outdir: 'dist', bundle: true, platform: 'node', target: 'node22', format: 'esm', banner: { js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);" } });
 await chmod('dist/cli.js', 0o755);

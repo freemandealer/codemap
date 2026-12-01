@@ -16,6 +16,8 @@ npm run demo
 
 直接打开 [MiniFS 离线地图](artifacts/minifs/map.html)。`artifacts/minifs/` 同时包含语义 JSON、源码验证收据、构建收据和阅读说明；`artifacts/` 是本地生成目录，不纳入版本控制。
 
+点击地图下方的「隐藏连线」可收起关系线、流程线和标签，再点「显示连线」即可恢复。卡片和详情面板中的源码会按片段语言离线高亮，并保留原始行号和省略标记。
+
 同一份源码还会生成 [MiniFS 架构地图](artifacts/minifs-architecture/map.html)：按打开接口、后端协议与实现、文件槽位、名称空间分区，展示调用、依赖与共享对象读写。可以和流程图对照阅读。
 
 同一次命令还会生成 [CodeMap 自身构建流程地图](artifacts/codemap-build/map.html)，可从职责层一直读到当前项目的原始 TypeScript。该地图固定实际源码快照，源码变化后需重新核对证据，不能只更新指纹。

@@ -52,7 +52,8 @@ test('DOM：架构导读、接口源码和共享状态关系可读，未标视�
 });
 
 test('DOM：概览沿导读到源码，原文、省略、面包屑和返回保持一致', async t => {
-  const { dom, document, errors } = await reader(); t.after(() => dom.window.close());
+  const map = await example();
+  const { dom, document, errors } = await reader('', false, map); t.after(() => dom.window.close());
   assert.equal(document.querySelector('.map-context .eyebrow')!.textContent, '流程视角');
   assert.equal(document.querySelectorAll('.summary-card').length, 4);
   const click = (selector: string) => { const target = document.querySelector<HTMLButtonElement>(selector); assert.ok(target, selector); target.click(); };
@@ -61,6 +62,11 @@ test('DOM：概览沿导读到源码，原文、省略、面包屑和返回保�
   assert.equal(document.querySelector('#details h2')!.textContent, 'minifs_open');
   assert.match(document.querySelector('#details')!.textContent!, /release_file/);
   assert.match(document.querySelector('#details .omission')!.textContent!, /63/);
+  const segments = map.snippets.find(s => s.id === 's-open')!.segments.filter(s => s.kind === 'source');
+  assert.deepEqual([...document.querySelectorAll('#details pre > code')].map(code => code.textContent), segments.map(s => s.text));
+  assert.deepEqual([...document.querySelectorAll('#details .line-number')].map(gutter => gutter.textContent),
+    segments.map(s => Array.from({ length: s.endLine - s.startLine + 1 }, (_, i) => s.startLine + i).join('\n')));
+  assert.ok(document.querySelector('#details code .hljs-keyword'));
   click('[data-outline-node="n-dispatch"]');
   click('[data-outline-node="n-dispatch-code"]');
   assert.ok(document.querySelector('#details .snippet code'));
@@ -68,6 +74,27 @@ test('DOM：概览沿导读到源码，原文、省略、面包屑和返回保�
   click('#up'); click('#fit');
   assert.equal(document.querySelectorAll('.summary-card').length, 4);
   assert.deepEqual(errors, []);
+});
+
+test('DOM：多行 TypeScript 模板保留 HTML 原文，未知语言按纯文本显示', async t => {
+  const map: CodeMap = JSON.parse(await readFile(new URL('../examples/codemap-build/map.codemap.json', import.meta.url), 'utf8'));
+  const snippet = map.snippets.find(s => s.id === 's-payload-step')!;
+  const source = snippet.segments.find(s => s.kind === 'source')!.text;
+  for (const language of ['ts', 'unlisted-language']) {
+    snippet.language = language;
+    const { dom, document } = await reader('#v=1&node=source-code', false, map);
+    t.after(() => dom.window.close());
+    const code = [...document.querySelectorAll('#details pre > code')].find(element => element.textContent === source);
+    assert.ok(code);
+    assert.match(code.textContent!, /<script/);
+    assert.equal(code.querySelector('script, html, body, style'), null);
+    if (language === 'ts') {
+      assert.ok(code.querySelector('.hljs-keyword'));
+      assert.match(code.querySelector('.hljs-string')!.textContent!, /\n/);
+    } else {
+      assert.equal(code.children.length, 0);
+    }
+  }
 });
 
 test('DOM：搜索深层符号、关系证据和失效深链接可用', async t => {

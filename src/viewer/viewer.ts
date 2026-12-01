@@ -1,6 +1,7 @@
 import { compareId, frontier, indexById, intersects, LIMITS, projectFlows, projectRelations, rectIn, zoomAt } from '../core.js';
 import type { Endpoint, ProjectedEdge } from '../core.js';
 import type { MapPayload, MapNode, Rect, Relation, Snippet } from '../types.js';
+import { highlightCode } from './highlight.js';
 
 const payload = JSON.parse(document.getElementById('codemap-data')!.textContent!) as MapPayload;
 const { map, scene, validation } = payload;
@@ -13,7 +14,7 @@ const app = document.getElementById('app')!;
 // This template is constant. Every author-controlled value is inserted with textContent.
 app.innerHTML = `<header class="topbar"><a class="brand" href="#" aria-label="CodeMap 回到全图"><span class="brand-icon">⌘</span>CodeMap<span class="version">LOCAL READER</span></a><div class="top-title"></div><button id="theme" aria-label="切换配色">◐</button><button id="share" class="share">分享地图 ↗</button></header>
 <div class="workspace"><aside class="outline-panel"><div class="eyebrow">EXPLORE THE CODE</div><h1 id="title"></h1><p id="question"></p><label class="search-box"><span>⌕</span><input id="search" type="search" placeholder="搜索符号、标题或路径" aria-label="搜索符号、标题或路径"><kbd>/</kbd></label><div id="search-results" aria-label="搜索结果" hidden></div><div class="outline-heading"><span>阅读大纲</span><span id="node-count"></span></div><nav id="outline" aria-label="阅读大纲"></nav><section class="route-section"><div class="eyebrow">SUGGESTED ROUTE</div><p>从问题走到实现</p><button id="route-start">沿推荐路径阅读 <span>→</span></button></section><div class="snapshot-note"><span class="status-dot"></span>离线地图 · 源码已核验<br><small id="snapshot"></small></div></aside>
-<main class="main"><div class="navigation"><button id="outline-toggle" aria-label="切换阅读大纲">☰</button><nav id="breadcrumbs" aria-label="当前位置"></nav><button id="up" title="返回上层（Escape）">↑ 上层</button><button id="details-toggle" aria-label="切换详情">详情</button></div><section id="stage" tabindex="0" aria-label="代码地图；Enter 进入选中节点，+ 或 - 缩放，0 返回全图"><div class="map-context"><span class="eyebrow">CODE LANDSCAPE</span><span id="scope-label"></span></div><svg id="edges" aria-hidden="true"><defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7" fill="currentColor"/></marker></defs><g id="edge-lines"></g></svg><div id="cards"></div><div id="edge-labels"></div><div id="explore-overlay"><button id="explore">点击探索地图 <span>↗</span></button><small>页面滚动保持正常；探索后按 Escape 退出</small></div><div class="map-controls"><button id="zoom-out" aria-label="缩小">−</button><output id="zoom-level">100%</output><button id="zoom-in" aria-label="放大">＋</button><span class="divider"></span><button id="fit" title="适配全图（0）">全图</button><select id="wheel-mode" aria-label="滚轮行为"><option value="zoom">滚轮缩放</option><option value="pan">滚轮平移</option></select><button id="leave-explore" hidden>退出探索</button><button id="fullscreen" aria-label="全屏">⛶</button></div><div class="map-hint">拖动空白平移 · 滚轮缩放 · 双击进入</div></section><footer><button id="relation-list">关系列表</button><span class="legend-source">实线：源码依据</span><span class="legend-inferred">虚线：推断 / 未确认</span><span id="counts"></span></footer></main>
+<main class="main"><div class="navigation"><button id="outline-toggle" aria-label="切换阅读大纲">☰</button><nav id="breadcrumbs" aria-label="当前位置"></nav><button id="up" title="返回上层（Escape）">↑ 上层</button><button id="details-toggle" aria-label="切换详情">详情</button></div><section id="stage" tabindex="0" aria-label="代码地图；Enter 进入选中节点，+ 或 - 缩放，0 返回全图"><div class="map-context"><span class="eyebrow">CODE LANDSCAPE</span><span id="scope-label"></span></div><svg id="edges" aria-hidden="true"><defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7" fill="currentColor"/></marker></defs><g id="edge-lines"></g></svg><div id="cards"></div><div id="edge-labels"></div><div id="explore-overlay"><button id="explore">点击探索地图 <span>↗</span></button><small>页面滚动保持正常；探索后按 Escape 退出</small></div><div class="map-controls"><button id="zoom-out" aria-label="缩小">−</button><output id="zoom-level">100%</output><button id="zoom-in" aria-label="放大">＋</button><span class="divider"></span><button id="fit" title="适配全图（0）">全图</button><select id="wheel-mode" aria-label="滚轮行为"><option value="zoom">滚轮缩放</option><option value="pan">滚轮平移</option></select><button id="leave-explore" hidden>退出探索</button><button id="fullscreen" aria-label="全屏">⛶</button></div><div class="map-hint">拖动空白平移 · 滚轮缩放 · 双击进入</div></section><footer><button id="toggle-edges" aria-controls="edges edge-labels" aria-expanded="true">隐藏连线</button><button id="relation-list">关系列表</button><span class="legend-source">实线：源码依据</span><span class="legend-inferred">虚线：推断 / 未确认</span><span id="counts"></span></footer></main>
 <aside id="details" class="details-panel" aria-label="节点与证据详情" tabindex="-1"></aside></div><div id="announcement" class="sr-only" aria-live="polite"></div><div id="toast" role="status" hidden></div><dialog id="share-dialog"><div class="dialog-heading"><h2>分享这张代码地图</h2><button id="close-share" aria-label="关闭分享">×</button></div><p id="share-note"></p><label>当前位置链接<textarea id="share-url" readonly rows="3"></textarea></label><button id="copy-url">复制链接</button><label>iframe 内嵌示例<textarea id="embed-code" readonly rows="7"></textarea></label><p class="muted">将 HTML 放到你已有的静态站点；文件包含本图选择的源码。内嵌时点击探索才接管手势。</p></dialog>`;
 function get<T extends HTMLElement = HTMLElement>(id: string): T { return document.getElementById(id) as T; }
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] { const element = document.createElement(tag); element.className = className; if (text !== undefined) element.textContent = text; return element; }
@@ -131,17 +132,31 @@ function renderOutline() {
   }
   visit(map.rootNodeId, 0); highlightOutline();
 }
-function snippetView(snippet: Snippet, compact = false): HTMLElement {
-  const wrap = el('section', compact ? 'snippet compact' : 'snippet'); const ev = evidence[snippet.evidenceId];
-  wrap.append(el('div', 'code-path', `${ev.path}:${ev.startLine}–${ev.endLine}`));
+const snippetBodies = new WeakMap<Snippet, HTMLDivElement>();
+function buildSnippetBody(snippet: Snippet) {
   const body = el('div', 'code-scroll');
   for (const segment of snippet.segments) {
     if (segment.kind === 'omission') { body.append(el('div', 'omission', `⋯ ${segment.startLine}–${segment.endLine} 省略：${segment.reason}`)); continue; }
     const source = el('pre');
-    segment.text.split('\n').forEach((line, i) => { const row = el('div', 'code-line'), number = el('span', 'line-number', String(segment.startLine + i)); number.setAttribute('aria-hidden', 'true'); row.append(number, el('code', '', line || ' ')); source.append(row); });
+    const lines = Array.from({ length: segment.endLine - segment.startLine + 1 }, (_, i) => segment.startLine + i);
+    const gutter = el('span', 'line-number', lines.join('\n'));
+    gutter.setAttribute('aria-hidden', 'true');
+    source.append(gutter, highlightCode(snippet.language, segment.text));
     body.append(source);
   }
-  wrap.append(body); if (!compact) appendList(wrap, '保留的语义', snippet.preservedSemantics); return wrap;
+  return body;
+}
+function snippetView(snippet: Snippet, compact = false): HTMLElement {
+  const wrap = el('section', compact ? 'snippet compact' : 'snippet'); const ev = evidence[snippet.evidenceId];
+  wrap.append(el('div', 'code-path', `${ev.path}:${ev.startLine}–${ev.endLine}`));
+  let body = snippetBodies.get(snippet);
+  if (!body) {
+    body = buildSnippetBody(snippet);
+    snippetBodies.set(snippet, body);
+  }
+  wrap.append(body.cloneNode(true));
+  if (!compact) appendList(wrap, '保留的语义', snippet.preservedSemantics);
+  return wrap;
 }
 function evidenceView(ids: string[]): HTMLElement {
   const wrap = el('div', 'evidence-list');
@@ -345,6 +360,12 @@ get('zoom-in').addEventListener('click', () => zoom(1.35)); get('zoom-out').addE
 get('fit').addEventListener('click', () => navigate(map.rootNodeId)); get('up').addEventListener('click', up);
 document.querySelector('.brand')!.addEventListener('click', event => { event.preventDefault(); navigate(map.rootNodeId); });
 get('route-start').addEventListener('click', () => navigate(map.primaryPath[0])); get('relation-list').addEventListener('click', showAllRelations);
+const edgeToggle = get<HTMLButtonElement>('toggle-edges');
+edgeToggle.addEventListener('click', () => {
+  const hidden = stage.classList.toggle('edges-hidden');
+  edgeToggle.textContent = hidden ? '显示连线' : '隐藏连线';
+  edgeToggle.setAttribute('aria-expanded', String(!hidden));
+});
 get('explore').addEventListener('click', () => { exploring = true; updateExplore(); stage.focus(); });
 get('leave-explore').addEventListener('click', () => { exploring = false; updateExplore(); });
 get('outline-toggle').addEventListener('click', () => { document.body.classList.toggle('outline-hidden'); resize(); });

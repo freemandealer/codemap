@@ -29,7 +29,8 @@
     "verify:release": "node scripts/verify-release.mjs"
   },
   "dependencies": {
-    "ajv": "8.20.0"
+    "ajv": "8.20.0",
+    "lowlight": "3.3.0"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",
