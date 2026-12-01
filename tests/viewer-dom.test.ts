@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 import type { CodeMap } from '../src/types.js';
 import { buildHTML, readAssets } from '../src/packager.js';
 import { validateMap } from '../src/validator.js';
-import { example, repo } from './helpers.js';
+import { example, graphFixture, repo } from './helpers.js';
 
 // DOM 回归只证明事件和内容逻辑；不替代浏览器布局、手势、离线及视觉检查。
 async function reader(hash = '', coarsePointer = false, map?: CodeMap) {
@@ -29,6 +29,23 @@ async function reader(hash = '', coarsePointer = false, map?: CodeMap) {
   assert.deepEqual(errors, []);
   return { dom, document: dom.window.document, errors };
 }
+
+test('DOM：关系折叠到聚合连线并再次展开时，保留原先点击的成员', async t => {
+  const { dom, document, errors } = await reader('', false, await graphFixture());
+  t.after(() => dom.window.close());
+  const openModule = () => document.querySelector<HTMLButtonElement>('[data-outline-node="A"]')!.click();
+  const selected = () => [...document.querySelectorAll('#edge-lines .selected')].map(path => path.getAttribute('data-edge'));
+
+  openModule();
+  document.querySelector<HTMLButtonElement>('.edge-label[data-edge="edge:r2"]')!.click();
+  assert.deepEqual(selected(), ['edge:r2']);
+  document.querySelector<HTMLButtonElement>('#fit')!.click();
+  assert.deepEqual(selected(), ['edge:r0']);
+  assert.match(document.querySelector('.edge-label[aria-pressed="true"]')!.textContent!, /×3/);
+  openModule();
+  assert.deepEqual(selected(), ['edge:r2']);
+  assert.deepEqual(errors, []);
+});
 
 test('DOM：架构导读、接口源码和共享状态关系可读，未标视角的旧地图仍可打开', async t => {
   const map: CodeMap = JSON.parse(await readFile(new URL('../examples/minifs/architecture.codemap.json', import.meta.url), 'utf8'));

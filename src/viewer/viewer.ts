@@ -17,7 +17,7 @@ const app = document.getElementById('app')!;
 // This template is constant. Every author-controlled value is inserted with textContent.
 app.innerHTML = `<header class="topbar"><a class="brand" href="#" aria-label="CodeMap 回到全图"><span class="brand-icon">⌘</span>CodeMap<span class="version">LOCAL READER</span></a><div class="top-title"></div><button id="theme" aria-label="切换配色">◐</button><button id="share" class="share">分享地图 ↗</button></header>
 <div class="workspace"><aside class="outline-panel"><div class="eyebrow">EXPLORE THE CODE</div><h1 id="title"></h1><p id="question"></p><label class="search-box"><span>⌕</span><input id="search" type="search" placeholder="搜索符号、标题或路径" aria-label="搜索符号、标题或路径"><kbd>/</kbd></label><div id="search-results" aria-label="搜索结果" hidden></div><div class="outline-heading"><span>阅读大纲</span><span id="node-count"></span></div><nav id="outline" aria-label="阅读大纲"></nav><section class="route-section"><div class="eyebrow">SUGGESTED ROUTE</div><p>从问题走到实现</p><button id="route-start">沿推荐路径阅读 <span>→</span></button></section><div class="snapshot-note"><span class="status-dot"></span>离线地图 · 源码已核验<br><small id="snapshot"></small></div></aside>
-<main class="main"><div class="navigation"><button id="outline-toggle" aria-label="切换阅读大纲">☰</button><nav id="breadcrumbs" aria-label="当前位置"></nav><button id="up" title="返回上层（Escape）">↑ 上层</button><button id="details-toggle" aria-label="切换详情">详情</button></div><section id="stage" tabindex="0" aria-label="代码地图；Enter 进入选中节点，+ 或 - 缩放，0 返回全图"><div class="map-context"><span class="eyebrow">CODE LANDSCAPE</span><span id="scope-label"></span></div><svg id="edges" aria-hidden="true"><defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7" fill="currentColor"/></marker></defs><g id="edge-lines"></g></svg><div id="cards"></div><div id="edge-labels"></div><div id="explore-overlay"><button id="explore">点击探索地图 <span>↗</span></button><small>页面滚动保持正常；探索后按 Escape 退出</small></div><div class="map-controls"><button id="zoom-out" aria-label="缩小">−</button><output id="zoom-level">100%</output><button id="zoom-in" aria-label="放大">＋</button><span class="divider"></span><button id="fit" title="适配全图（0）">全图</button><select id="wheel-mode" aria-label="滚轮行为"><option value="zoom">滚轮缩放</option><option value="pan">滚轮平移</option></select><button id="leave-explore" hidden>退出探索</button><button id="fullscreen" aria-label="全屏">⛶</button></div><div class="map-hint">拖动空白平移 · 滚轮缩放 · 双击进入</div></section><footer><button id="auto-layout" aria-pressed="false" aria-controls="cards edges edge-labels" aria-label="自动布局">自动布局 · 关</button><button id="toggle-edges" aria-controls="edges edge-labels" aria-expanded="true">隐藏连线</button><button id="relation-list">关系列表</button><span class="legend-source">实线：源码依据</span><span class="legend-inferred">虚线：推断 / 未确认</span><span id="counts"></span></footer></main>
+<main class="main"><div class="navigation"><button id="outline-toggle" aria-label="切换阅读大纲">☰</button><nav id="breadcrumbs" aria-label="当前位置"></nav><button id="up" title="返回上层（Escape）">↑ 上层</button><button id="details-toggle" aria-label="切换详情">详情</button></div><section id="stage" tabindex="0" aria-label="代码地图；Enter 进入选中节点，+ 或 - 缩放，0 返回全图"><div class="map-context"><span class="eyebrow">CODE LANDSCAPE</span><span id="scope-label"></span></div><svg id="edges" aria-hidden="true"><defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7" fill="currentColor"/></marker></defs><g id="edge-hits"></g><g id="edge-lines"></g></svg><div id="cards"></div><div id="edge-labels"></div><div id="explore-overlay"><button id="explore">点击探索地图 <span>↗</span></button><small>页面滚动保持正常；探索后按 Escape 退出</small></div><div class="map-controls"><button id="zoom-out" aria-label="缩小">−</button><output id="zoom-level">100%</output><button id="zoom-in" aria-label="放大">＋</button><span class="divider"></span><button id="fit" title="适配全图（0）">全图</button><select id="wheel-mode" aria-label="滚轮行为"><option value="zoom">滚轮缩放</option><option value="pan">滚轮平移</option></select><button id="leave-explore" hidden>退出探索</button><button id="fullscreen" aria-label="全屏">⛶</button></div><div class="map-hint">拖动空白平移 · 滚轮缩放 · 双击进入</div></section><footer><button id="auto-layout" aria-pressed="false" aria-controls="cards edges edge-labels" aria-label="自动布局">自动布局 · 关</button><button id="toggle-edges" aria-controls="edges edge-labels" aria-expanded="true">隐藏连线</button><button id="relation-list">关系列表</button><span class="legend-source">实线：源码依据</span><span class="legend-inferred">虚线：推断 / 未确认</span><span id="counts"></span></footer></main>
 <aside id="details" class="details-panel" aria-label="节点与证据详情" tabindex="-1"></aside></div><div id="announcement" class="sr-only" aria-live="polite"></div><div id="toast" role="status" hidden></div><dialog id="share-dialog"><div class="dialog-heading"><h2>分享这张代码地图</h2><button id="close-share" aria-label="关闭分享">×</button></div><p id="share-note"></p><label>当前位置链接<textarea id="share-url" readonly rows="3"></textarea></label><button id="copy-url">复制链接</button><label>iframe 内嵌示例<textarea id="embed-code" readonly rows="7"></textarea></label><p class="muted">将 HTML 放到你已有的静态站点；文件包含本图选择的源码。内嵌时点击探索才接管手势。</p></dialog>`;
 function get<T extends HTMLElement = HTMLElement>(id: string): T { return document.getElementById(id) as T; }
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] { const element = document.createElement(tag); element.className = className; if (text !== undefined) element.textContent = text; return element; }
@@ -37,9 +37,16 @@ document.querySelector('.top-title')!.textContent = map.title;
 get('node-count').textContent = String(map.nodes.length);
 get('snapshot').textContent = `${map.snapshot.kind === 'git' ? map.snapshot.revision!.slice(0, 12) + (map.snapshot.dirty ? ' · 含未提交内容' : '') : map.snapshot.id} · ${map.snapshot.files.length} 个文件`;
 const stage = get('stage'), cards = get('cards'), edgeLabels = get('edge-labels'), edgeLines = document.getElementById('edge-lines')!;
+const edgeHits = document.getElementById('edge-hits')!;
+// A separate marker lets the selected arrow inherit the stroke palette in WebKit too.
+const arrow = document.getElementById('arrow')!;
+const selectedArrow = arrow.cloneNode(true) as SVGMarkerElement;
+selectedArrow.id = 'selected-arrow';
+arrow.after(selectedArrow);
 const embedded = window.self !== window.top;
 let exploring = !embedded && !matchMedia('(pointer: coarse)').matches;
 let anchor = map.rootNodeId, selected = map.rootNodeId, selectedRelation: string | null = null;
+let pinnedEdge: { kind: DisplayEdge['kind']; memberId: string } | undefined;
 let expanded = new Set([map.rootNodeId]);
 if (scene.nodes[map.rootNodeId].children.length > LIMITS.visibleNodes) expanded.clear();
 let camera = { x: 32, y: 42, k: 1 }, width = 800, height = 700, frame = 0, lodTimer = 0;
@@ -241,7 +248,7 @@ function paintCard(id: string, container: boolean, internal: string[], flowCount
   card.addEventListener('dblclick', event => { if (!(event.target as Element).closest('pre, .code-scroll')) { event.preventDefault(); navigate(id); } });
   cards.append(card);
 }
-interface DisplayEdge extends Connection { label: string; action: () => void; className: string; count: number }
+interface DisplayEdge extends Connection { label: string; action: () => void; className: string; kind: 'relation' | 'flow'; memberIds: string[] }
 type LabelCandidate = { tag: HTMLButtonElement; points: Point[] };
 let labelCandidates: LabelCandidate[] = [];
 
@@ -267,13 +274,33 @@ function geometryForEdges(drawn: string[], edges: DisplayEdge[]) {
   return routeConnections(edges, boxes, { x: 0, y: 0, width, height });
 }
 function drawEdge(edge: DisplayEdge, route: Route) {
-  const { id, source, target, label, action, className, count } = edge;
+  const { id, source, target, label, action, className, kind, memberIds } = edge;
+  const count = memberIds.length;
+  const pinned = pinnedEdge?.kind === kind && memberIds.includes(pinnedEdge.memberId);
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   const d = route.points.map((p, i) => `${i ? 'L' : 'M'}${p.x} ${p.y}`).join(' ');
   svg.setAttribute('d', d); svg.setAttribute('class', className); svg.setAttribute('marker-end', 'url(#arrow)'); svg.setAttribute('stroke-width', String(Math.min(4, 1 + Math.log2(1 + count)))); svg.dataset.edge = id; edgeLines.append(svg);
-  const tag = button(`${label}${count > 1 ? ` ×${count}` : ''}${route.outside ? ' ↗' : ''}`, action, `edge-label ${className}`);
+  const hit = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  hit.setAttribute('d', d); hit.dataset.edge = id; edgeHits.append(hit);
+  const tag = button(`${label}${count > 1 ? ` ×${count}` : ''}${route.outside ? ' ↗' : ''}`, selectEdge, `edge-label ${className}`);
   tag.dataset.edge = id; tag.title = `${nodes[source.nodeId].label} → ${nodes[target.nodeId].label} · ${label}；${count} 个成员${route.outside ? '；另一端在当前视口外' : ''}`;
   tag.setAttribute('aria-label', tag.title);
+  tag.setAttribute('aria-pressed', 'false');
+  function markSelected() {
+    svg.classList.add('selected');
+    tag.setAttribute('aria-pressed', 'true');
+    selectedArrow.setAttribute('class', className);
+  }
+  if (pinned) markSelected();
+  function selectEdge() {
+    pinnedEdge = { kind, memberId: memberIds[0] };
+    edgeLines.querySelector('.selected')?.classList.remove('selected');
+    edgeLabels.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+    markSelected();
+    action();
+  }
+  svg.addEventListener('click', selectEdge);
+  hit.addEventListener('click', selectEdge);
   for (const event of ['mouseenter', 'focus']) tag.addEventListener(event, () => svg.classList.add('highlighted'));
   for (const event of ['mouseleave', 'blur']) tag.addEventListener(event, () => svg.classList.remove('highlighted'));
   edgeLabels.append(tag);
@@ -310,22 +337,23 @@ function placeEdgeLabels() {
 }
 function render() {
   const focusedId = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-node]')?.dataset.node;
-  cards.replaceChildren(); edgeLabels.replaceChildren(); edgeLines.replaceChildren(); labelCandidates = [];
+  cards.replaceChildren(); edgeLabels.replaceChildren(); edgeHits.replaceChildren(); edgeLines.replaceChildren(); labelCandidates = [];
   const front = frontier(scene, expanded);
   const visible = new Set<string>();
   for (const id of [...front, ...expanded]) { const r = screenRect(id); if (r && intersects(r, { x: 0, y: 0, width, height })) visible.add(id); }
-  const projection = projectRelations(map, scene, expanded, { types: enabledTypes, visible, edgeBudget: LIMITS.visibleEdges, selectedRelationId: selectedRelation ?? undefined });
+  const priorityRelation = selectedRelation ?? (pinnedEdge?.kind === 'relation' ? pinnedEdge.memberId : undefined);
+  const projection = projectRelations(map, scene, expanded, { types: enabledTypes, visible, edgeBudget: LIMITS.visibleEdges, selectedRelationId: priorityRelation });
   const flows = projectFlows(map, scene, expanded);
   const containers = [...expanded].filter(id => scene.nodes[id].children.length && scene.nodes[id].ancestors.every(p => expanded.has(p))).sort((a, b) => scene.nodes[a].depth - scene.nodes[b].depth);
   for (const id of containers) paintCard(id, true, [], 0);
   for (const id of front.slice(0, LIMITS.visibleNodes)) paintCard(id, false, projection.internal[id] ?? [], flows.internal[id]?.length ?? 0);
   const edges: DisplayEdge[] = projection.edges.map(e => ({
-    ...e, label: `${e.recursive ? '递归 · ' : ''}${typeLabel[e.type]}`, className: `relation ${e.claimStatus} ${e.role}`, count: e.memberRelationIds.length,
+    ...e, label: `${e.recursive ? '递归 · ' : ''}${typeLabel[e.type]}`, className: `relation ${e.claimStatus} ${e.role}`, kind: 'relation', memberIds: e.memberRelationIds,
     action: () => { selectedRelation = e.memberRelationIds[0]; renderRelationMembers(e.memberRelationIds); },
   }));
   const activeFlows = flows.edges.filter(flow => visible.has(flow.source.nodeId) || visible.has(flow.target.nodeId));
   for (const f of activeFlows.slice(0, LIMITS.visibleEdges - edges.length)) {
-    edges.push({ ...f, id: `flow:${f.memberFlowIds[0]}`, className: `flow ${f.kind}`, count: f.memberFlowIds.length, action: () => {
+    edges.push({ ...f, id: `flow:${f.memberFlowIds[0]}`, className: `flow ${f.kind}`, kind: 'flow', memberIds: f.memberFlowIds, action: () => {
       get('details').replaceChildren(el('h2', '', f.label), el('p', '', `局部流程 · ${f.kind} · ${f.memberFlowIds.length} 个成员`), evidenceView(f.memberFlowIds.flatMap(id => map.flows.find(flow => flow.id === id)!.evidenceIds)));
     } });
   }
@@ -366,11 +394,20 @@ function handleWheel(event: WheelEvent) {
 }
 const pointers = new Map<number, { x: number; y: number }>();
 stage.addEventListener('pointerdown', event => {
-  if (!exploring || (event.target as Element).closest('button,select,input,.map-card,.map-controls')) return;
-  stage.setPointerCapture(event.pointerId); pointers.set(event.pointerId, { x: event.clientX, y: event.clientY }); stage.classList.add('dragging');
+  const target = event.target as Element;
+  if (!exploring || target.closest('button,select,input,.map-card,.map-controls')) return;
+  // Keep taps on the stroke; transfer capture to the stage when a drag starts.
+  const captureTarget = target.closest('#edges') ? target : stage;
+  captureTarget.setPointerCapture(event.pointerId);
+  pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (captureTarget === stage) stage.classList.add('dragging');
 });
 stage.addEventListener('pointermove', event => {
   const previous = pointers.get(event.pointerId); if (!previous) return;
+  if (!stage.hasPointerCapture(event.pointerId)) {
+    if (pointers.size === 1 && Math.hypot(event.clientX - previous.x, event.clientY - previous.y) < 4) return;
+    stage.setPointerCapture(event.pointerId); stage.classList.add('dragging');
+  }
   const before = [...pointers.values()]; pointers.set(event.pointerId, { x: event.clientX, y: event.clientY }); const after = [...pointers.values()];
   if (after.length === 1) { camera.x += event.clientX - previous.x; camera.y += event.clientY - previous.y; }
   else if (after.length === 2) {
