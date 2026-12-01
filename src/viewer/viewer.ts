@@ -1,10 +1,13 @@
 import { compareId, frontier, indexById, intersects, LIMITS, projectFlows, projectRelations, rectIn, zoomAt } from '../core.js';
-import type { Endpoint, ProjectedEdge } from '../core.js';
-import type { MapPayload, MapNode, Rect, Relation, Snippet } from '../types.js';
+import type { MapPayload, Rect, Relation, Scene, Snippet } from '../types.js';
+import { autoLayout } from './auto-layout.js';
+import { labelPoints, routeConnections } from './routing.js';
+import type { Connection, Point, Route, RoutingNode } from './routing.js';
 import { highlightCode } from './highlight.js';
 
 const payload = JSON.parse(document.getElementById('codemap-data')!.textContent!) as MapPayload;
-const { map, scene, validation } = payload;
+const { map, scene: originalScene, validation } = payload;
+let scene = originalScene, automaticScene: Scene | undefined;
 const nodes = indexById(map.nodes), entities = indexById(map.entities), snippets = indexById(map.snippets), evidence = indexById(map.evidence), relations = indexById(map.relations);
 const matched = new Set(validation.matchedEvidenceIds);
 const kindLabel: Record<string, string> = { topic: '主题', module: '职责', mechanism: '机制', function: '函数', step: '步骤', code: '源码', boundary: '边界' };
@@ -14,7 +17,7 @@ const app = document.getElementById('app')!;
 // This template is constant. Every author-controlled value is inserted with textContent.
 app.innerHTML = `<header class="topbar"><a class="brand" href="#" aria-label="CodeMap 回到全图"><span class="brand-icon">⌘</span>CodeMap<span class="version">LOCAL READER</span></a><div class="top-title"></div><button id="theme" aria-label="切换配色">◐</button><button id="share" class="share">分享地图 ↗</button></header>
 <div class="workspace"><aside class="outline-panel"><div class="eyebrow">EXPLORE THE CODE</div><h1 id="title"></h1><p id="question"></p><label class="search-box"><span>⌕</span><input id="search" type="search" placeholder="搜索符号、标题或路径" aria-label="搜索符号、标题或路径"><kbd>/</kbd></label><div id="search-results" aria-label="搜索结果" hidden></div><div class="outline-heading"><span>阅读大纲</span><span id="node-count"></span></div><nav id="outline" aria-label="阅读大纲"></nav><section class="route-section"><div class="eyebrow">SUGGESTED ROUTE</div><p>从问题走到实现</p><button id="route-start">沿推荐路径阅读 <span>→</span></button></section><div class="snapshot-note"><span class="status-dot"></span>离线地图 · 源码已核验<br><small id="snapshot"></small></div></aside>
-<main class="main"><div class="navigation"><button id="outline-toggle" aria-label="切换阅读大纲">☰</button><nav id="breadcrumbs" aria-label="当前位置"></nav><button id="up" title="返回上层（Escape）">↑ 上层</button><button id="details-toggle" aria-label="切换详情">详情</button></div><section id="stage" tabindex="0" aria-label="代码地图；Enter 进入选中节点，+ 或 - 缩放，0 返回全图"><div class="map-context"><span class="eyebrow">CODE LANDSCAPE</span><span id="scope-label"></span></div><svg id="edges" aria-hidden="true"><defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7" fill="currentColor"/></marker></defs><g id="edge-lines"></g></svg><div id="cards"></div><div id="edge-labels"></div><div id="explore-overlay"><button id="explore">点击探索地图 <span>↗</span></button><small>页面滚动保持正常；探索后按 Escape 退出</small></div><div class="map-controls"><button id="zoom-out" aria-label="缩小">−</button><output id="zoom-level">100%</output><button id="zoom-in" aria-label="放大">＋</button><span class="divider"></span><button id="fit" title="适配全图（0）">全图</button><select id="wheel-mode" aria-label="滚轮行为"><option value="zoom">滚轮缩放</option><option value="pan">滚轮平移</option></select><button id="leave-explore" hidden>退出探索</button><button id="fullscreen" aria-label="全屏">⛶</button></div><div class="map-hint">拖动空白平移 · 滚轮缩放 · 双击进入</div></section><footer><button id="toggle-edges" aria-controls="edges edge-labels" aria-expanded="true">隐藏连线</button><button id="relation-list">关系列表</button><span class="legend-source">实线：源码依据</span><span class="legend-inferred">虚线：推断 / 未确认</span><span id="counts"></span></footer></main>
+<main class="main"><div class="navigation"><button id="outline-toggle" aria-label="切换阅读大纲">☰</button><nav id="breadcrumbs" aria-label="当前位置"></nav><button id="up" title="返回上层（Escape）">↑ 上层</button><button id="details-toggle" aria-label="切换详情">详情</button></div><section id="stage" tabindex="0" aria-label="代码地图；Enter 进入选中节点，+ 或 - 缩放，0 返回全图"><div class="map-context"><span class="eyebrow">CODE LANDSCAPE</span><span id="scope-label"></span></div><svg id="edges" aria-hidden="true"><defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7" fill="currentColor"/></marker></defs><g id="edge-lines"></g></svg><div id="cards"></div><div id="edge-labels"></div><div id="explore-overlay"><button id="explore">点击探索地图 <span>↗</span></button><small>页面滚动保持正常；探索后按 Escape 退出</small></div><div class="map-controls"><button id="zoom-out" aria-label="缩小">−</button><output id="zoom-level">100%</output><button id="zoom-in" aria-label="放大">＋</button><span class="divider"></span><button id="fit" title="适配全图（0）">全图</button><select id="wheel-mode" aria-label="滚轮行为"><option value="zoom">滚轮缩放</option><option value="pan">滚轮平移</option></select><button id="leave-explore" hidden>退出探索</button><button id="fullscreen" aria-label="全屏">⛶</button></div><div class="map-hint">拖动空白平移 · 滚轮缩放 · 双击进入</div></section><footer><button id="auto-layout" aria-pressed="false" aria-controls="cards edges edge-labels" aria-label="自动布局">自动布局 · 关</button><button id="toggle-edges" aria-controls="edges edge-labels" aria-expanded="true">隐藏连线</button><button id="relation-list">关系列表</button><span class="legend-source">实线：源码依据</span><span class="legend-inferred">虚线：推断 / 未确认</span><span id="counts"></span></footer></main>
 <aside id="details" class="details-panel" aria-label="节点与证据详情" tabindex="-1"></aside></div><div id="announcement" class="sr-only" aria-live="polite"></div><div id="toast" role="status" hidden></div><dialog id="share-dialog"><div class="dialog-heading"><h2>分享这张代码地图</h2><button id="close-share" aria-label="关闭分享">×</button></div><p id="share-note"></p><label>当前位置链接<textarea id="share-url" readonly rows="3"></textarea></label><button id="copy-url">复制链接</button><label>iframe 内嵌示例<textarea id="embed-code" readonly rows="7"></textarea></label><p class="muted">将 HTML 放到你已有的静态站点；文件包含本图选择的源码。内嵌时点击探索才接管手势。</p></dialog>`;
 function get<T extends HTMLElement = HTMLElement>(id: string): T { return document.getElementById(id) as T; }
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] { const element = document.createElement(tag); element.className = className; if (text !== undefined) element.textContent = text; return element; }
@@ -238,36 +241,43 @@ function paintCard(id: string, container: boolean, internal: string[], flowCount
   card.addEventListener('dblclick', event => { if (!(event.target as Element).closest('pre, .code-scroll')) { event.preventDefault(); navigate(id); } });
   cards.append(card);
 }
-function endpointPosition(endpoint: Endpoint, side: 'source' | 'target', other?: Endpoint) {
-  const r = screenRect(endpoint.nodeId);
-  if (!r) return { x: side === 'source' ? 14 : width - 14, y: Math.min(height - 85, Math.max(72, height / 2)), outside: true };
-  const otherRect = other ? screenRect(other.nodeId) : null;
-  const towardsRight = otherRect ? otherRect.x + otherRect.width / 2 >= r.x + r.width / 2 : side === 'source';
-  const x = towardsRight ? r.x + r.width : r.x, y = r.y + (endpoint.boundary ? Math.min(30, r.height / 2) : r.height / 2);
-  return { x: Math.max(14, Math.min(width - 14, x)), y: Math.max(65, Math.min(height - 85, y)), outside: x < 0 || x > width || y < 0 || y > height };
-}
-type LabelCandidate = { tag: HTMLButtonElement; points: { x: number; y: number }[] };
+interface DisplayEdge extends Connection { label: string; action: () => void; className: string; count: number }
+type LabelCandidate = { tag: HTMLButtonElement; points: Point[] };
 let labelCandidates: LabelCandidate[] = [];
-function drawEdge(source: Endpoint, target: Endpoint, label: string, action: () => void, className: string, count: number, lane: number, id: string) {
-  const a = endpointPosition(source, 'source', target), b = endpointPosition(target, 'target', source);
+
+function geometryForEdges(drawn: string[], edges: DisplayEdge[]) {
+  const boxes = new Map<string, RoutingNode>();
+  function add(id: string) {
+    if (boxes.has(id)) return;
+    const n = scene.nodes[id];
+    let rect = screenRect(id);
+    const outsideScope = !rect;
+    if (!rect) {
+      // Deep navigation rebases the camera. Locate an external endpoint in that
+      // same frame via the nearest common ancestor, before clipping to the viewport.
+      const common = [...n.ancestors, id].reverse().find(p => p === anchor || scene.nodes[anchor].ancestors.includes(p))!;
+      const a = rectIn(scene, anchor, common)!, b = rectIn(scene, id, common)!;
+      const sx = BASE_WIDTH * camera.k / a.width, sy = BASE_HEIGHT * camera.k / a.height;
+      rect = { x: camera.x + (b.x - a.x) * sx, y: camera.y + (b.y - a.y) * sy, width: b.width * sx, height: b.height * sy };
+    }
+    boxes.set(id, { rect, outsideScope, ancestors: n.ancestors, container: expanded.has(id) && n.children.length > 0 });
+  }
+  for (const id of drawn) if (screenRect(id)) add(id);
+  for (const edge of edges) { add(edge.source.nodeId); add(edge.target.nodeId); }
+  return routeConnections(edges, boxes, { x: 0, y: 0, width, height });
+}
+function drawEdge(edge: DisplayEdge, route: Route) {
+  const { id, source, target, label, action, className, count } = edge;
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  const shift = (lane % 5 - 2) * 9;
-  const same = source.nodeId === target.nodeId;
-  const bend = Math.max(32, Math.min(120, Math.abs(b.x - a.x) * 0.45));
-  const d = same ? `M${a.x} ${a.y} C${a.x + 64} ${a.y - 72} ${a.x + 64} ${a.y + 72} ${a.x} ${a.y + 12}` : `M${a.x} ${a.y + shift} C${a.x + bend} ${a.y + shift},${b.x - bend} ${b.y + shift},${b.x} ${b.y + shift}`;
+  const d = route.points.map((p, i) => `${i ? 'L' : 'M'}${p.x} ${p.y}`).join(' ');
   svg.setAttribute('d', d); svg.setAttribute('class', className); svg.setAttribute('marker-end', 'url(#arrow)'); svg.setAttribute('stroke-width', String(Math.min(4, 1 + Math.log2(1 + count)))); svg.dataset.edge = id; edgeLines.append(svg);
-  const tag = button(`${label}${count > 1 ? ` ×${count}` : ''}${a.outside || b.outside ? ' ↗' : ''}`, action, `edge-label ${className}`);
-  tag.dataset.edge = id; tag.title = `${nodes[source.nodeId]?.label ?? '视口外'} → ${nodes[target.nodeId]?.label ?? '视口外'} · ${label}；${count} 个成员${a.outside || b.outside ? '；另一端在当前视口外' : ''}`;
+  const tag = button(`${label}${count > 1 ? ` ×${count}` : ''}${route.outside ? ' ↗' : ''}`, action, `edge-label ${className}`);
+  tag.dataset.edge = id; tag.title = `${nodes[source.nodeId].label} → ${nodes[target.nodeId].label} · ${label}；${count} 个成员${route.outside ? '；另一端在当前视口外' : ''}`;
   tag.setAttribute('aria-label', tag.title);
   for (const event of ['mouseenter', 'focus']) tag.addEventListener(event, () => svg.classList.add('highlighted'));
   for (const event of ['mouseleave', 'blur']) tag.addEventListener(event, () => svg.classList.remove('highlighted'));
   edgeLabels.append(tag);
-  const control = same ? [{ x: a.x, y: a.y }, { x: a.x + 64, y: a.y - 72 }, { x: a.x + 64, y: a.y + 72 }, { x: a.x, y: a.y + 12 }] : [{ x: a.x, y: a.y + shift }, { x: a.x + bend, y: a.y + shift }, { x: b.x - bend, y: b.y + shift }, { x: b.x, y: b.y + shift }];
-  const points = [.5, .35, .65, .2, .8, .1, .9].map(t => {
-    const weights = [(1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t ** 2, t ** 3];
-    return { x: control.reduce((sum, p, i) => sum + p.x * weights[i], 0), y: control.reduce((sum, p, i) => sum + p.y * weights[i], 0) };
-  });
-  labelCandidates.push({ tag, points });
+  labelCandidates.push({ tag, points: labelPoints(route.points) });
 }
 function placeEdgeLabels() {
   const origin = stage.getBoundingClientRect();
@@ -276,13 +286,21 @@ function placeEdgeLabels() {
     const r = element.getBoundingClientRect(); return { x: r.x - origin.x, y: r.y - origin.y, width: r.width, height: r.height };
   }).filter(r => r.width > 0 && r.height > 0);
   const measured = labelCandidates.map(item => ({ ...item, size: item.tag.getBoundingClientRect(), span: Math.max(...item.points.map(p => p.x)) - Math.min(...item.points.map(p => p.x)) + Math.max(...item.points.map(p => p.y)) - Math.min(...item.points.map(p => p.y)) }));
-  // 先给短边安排标签，长边可沿曲线移动；流程标签让位于实体关系。
+  // 先给短边安排标签，长边可沿路径移动；流程标签让位于实体关系。
   measured.sort((a, b) => Number(a.tag.classList.contains('flow')) - Number(b.tag.classList.contains('flow')) || a.span - b.span);
   let hidden = 0;
   for (const { tag, points, size } of measured) {
-    const rect = points.map(p => ({ x: p.x - size.width / 2, y: p.y - size.height / 2, width: size.width, height: size.height })).find(r =>
-      r.x >= 8 && r.y >= 56 && r.x + r.width <= width - 8 && r.y + r.height <= height - 96 &&
-      !obstacles.some(other => intersects({ x: r.x - 3, y: r.y - 3, width: r.width + 6, height: r.height + 6 }, other)));
+    // On a very short leg the label can touch the path off-centre. Its box
+    // still covers the sampled point, and the arrow can remain in view.
+    const dx = Math.min(16, size.width * 0.42), dy = Math.min(10, size.height * 0.42);
+    const offsets = [[0, 0], [0, -dy], [0, dy], [dx, 0], [-dx, 0], [dx, -dy], [-dx, -dy], [dx, dy], [-dx, dy]];
+    let rect: Rect | undefined;
+    for (const [ox, oy] of offsets) {
+      rect = points.map(p => ({ x: p.x + ox - size.width / 2, y: p.y + oy - size.height / 2, width: size.width, height: size.height })).find(r =>
+        r.x >= 8 && r.y >= 56 && r.x + r.width <= width - 8 && r.y + r.height <= height - 96 &&
+        !obstacles.some(other => intersects({ x: r.x - 3, y: r.y - 3, width: r.width + 6, height: r.height + 6 }, other)));
+      if (rect) break;
+    }
     tag.hidden = !rect;
     if (!rect) { hidden++; continue; }
     tag.style.left = `${rect.x + rect.width / 2}px`; tag.style.top = `${rect.y + rect.height / 2}px`;
@@ -301,9 +319,18 @@ function render() {
   const containers = [...expanded].filter(id => scene.nodes[id].children.length && scene.nodes[id].ancestors.every(p => expanded.has(p))).sort((a, b) => scene.nodes[a].depth - scene.nodes[b].depth);
   for (const id of containers) paintCard(id, true, [], 0);
   for (const id of front.slice(0, LIMITS.visibleNodes)) paintCard(id, false, projection.internal[id] ?? [], flows.internal[id]?.length ?? 0);
-  projection.edges.forEach((edge, i) => drawEdge(edge.source, edge.target, `${edge.recursive ? '递归 · ' : ''}${typeLabel[edge.type]}`, () => { selectedRelation = edge.memberRelationIds[0]; renderRelationMembers(edge.memberRelationIds); }, `relation ${edge.claimStatus} ${edge.role}`, edge.memberRelationIds.length, i, edge.id));
+  const edges: DisplayEdge[] = projection.edges.map(e => ({
+    ...e, label: `${e.recursive ? '递归 · ' : ''}${typeLabel[e.type]}`, className: `relation ${e.claimStatus} ${e.role}`, count: e.memberRelationIds.length,
+    action: () => { selectedRelation = e.memberRelationIds[0]; renderRelationMembers(e.memberRelationIds); },
+  }));
   const activeFlows = flows.edges.filter(flow => visible.has(flow.source.nodeId) || visible.has(flow.target.nodeId));
-  activeFlows.slice(0, Math.max(0, LIMITS.visibleEdges - projection.edges.length)).forEach((flow, i) => drawEdge(flow.source, flow.target, flow.label, () => { const parent = get('details'); parent.replaceChildren(el('h2', '', flow.label), el('p', '', `局部流程 · ${flow.kind} · ${flow.memberFlowIds.length} 个成员`), evidenceView(flow.memberFlowIds.flatMap(id => map.flows.find(f => f.id === id)!.evidenceIds))); }, `flow ${flow.kind}`, flow.memberFlowIds.length, i, `flow:${flow.memberFlowIds[0]}`));
+  for (const f of activeFlows.slice(0, LIMITS.visibleEdges - edges.length)) {
+    edges.push({ ...f, id: `flow:${f.memberFlowIds[0]}`, className: `flow ${f.kind}`, count: f.memberFlowIds.length, action: () => {
+      get('details').replaceChildren(el('h2', '', f.label), el('p', '', `局部流程 · ${f.kind} · ${f.memberFlowIds.length} 个成员`), evidenceView(f.memberFlowIds.flatMap(id => map.flows.find(flow => flow.id === id)!.evidenceIds)));
+    } });
+  }
+  const routes = geometryForEdges([...containers, ...front], edges);
+  for (const edge of edges) drawEdge(edge, routes.get(edge.id)!);
   const internal = Object.values(projection.internal).flat().length, overflow = projection.overflow.flatMap(e => e.memberRelationIds).length;
   const hiddenFlows = Math.max(0, activeFlows.length - Math.max(0, LIMITS.visibleEdges - projection.edges.length));
   const hiddenLabels = placeEdgeLabels();
@@ -360,6 +387,42 @@ get('zoom-in').addEventListener('click', () => zoom(1.35)); get('zoom-out').addE
 get('fit').addEventListener('click', () => navigate(map.rootNodeId)); get('up').addEventListener('click', up);
 document.querySelector('.brand')!.addEventListener('click', event => { event.preventDefault(); navigate(map.rootNodeId); });
 get('route-start').addEventListener('click', () => navigate(map.primaryPath[0])); get('relation-list').addEventListener('click', showAllRelations);
+const layoutToggle = get<HTMLButtonElement>('auto-layout');
+let lastLayoutSwitch: { anchor: string; selected: string; width: number; height: number; before: typeof camera; after: typeof camera } | undefined;
+function layoutPin() {
+  const r = screenRect(anchor)!;
+  if (r.x >= -1 && r.y >= -1 && r.x + r.width <= width + 1 && r.y + r.height <= height + 1) return;
+  const viewport = { x: 0, y: 0, width, height }, cx = width / 2, cy = height / 2;
+  let nearest = Infinity, pin: { id: string; rect: Rect; fx: number; fy: number } | undefined;
+  // A centre point can lie in a routing channel. Pin the closest visible
+  // frontier card there, giving the selected card priority when it is visible.
+  for (const id of [selected, ...frontier(scene, expanded)]) {
+    const rect = screenRect(id);
+    if (id === anchor || !rect || !intersects(rect, viewport)) continue;
+    const fx = Math.max(0, Math.min(1, (cx - rect.x) / rect.width)), fy = Math.max(0, Math.min(1, (cy - rect.y) / rect.height));
+    const distance = Math.abs(cx - rect.x - fx * rect.width) + Math.abs(cy - rect.y - fy * rect.height);
+    if (distance < nearest) { nearest = distance; pin = { id, rect, fx, fy }; }
+    if (id === selected) break;
+  }
+  return pin;
+}
+layoutToggle.addEventListener('click', () => {
+  const enable = scene === originalScene, before = { ...camera }, last = lastLayoutSwitch;
+  const reverse = last && last.anchor === anchor && last.selected === selected && last.width === width && last.height === height &&
+    last.after.k === camera.k && last.after.x === camera.x && last.after.y === camera.y;
+  const pin = !reverse && layoutPin();
+  scene = enable ? (automaticScene ??= autoLayout(map, originalScene)) : originalScene;
+  if (reverse) camera = { ...last.before };
+  else if (pin) {
+    const after = screenRect(pin.id)!;
+    camera.x += pin.rect.x - after.x + pin.fx * (pin.rect.width - after.width);
+    camera.y += pin.rect.y - after.y + pin.fy * (pin.rect.height - after.height);
+  }
+  lastLayoutSwitch = { anchor, selected, width, height, before, after: { ...camera } };
+  layoutToggle.setAttribute('aria-pressed', String(enable));
+  layoutToggle.textContent = enable ? '自动布局 · 开' : '自动布局 · 关';
+  render();
+});
 const edgeToggle = get<HTMLButtonElement>('toggle-edges');
 edgeToggle.addEventListener('click', () => {
   const hidden = stage.classList.toggle('edges-hidden');
@@ -393,6 +456,14 @@ document.addEventListener('keydown', event => {
   else if (event.key === 'Enter' && event.target === stage) { event.preventDefault(); navigate(selected); }
 });
 window.addEventListener('popstate', applyHash); window.addEventListener('hashchange', applyHash);
-function resize() { width = stage.clientWidth; height = stage.clientHeight; fitCamera(); schedule(); }
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  if (w === width && h === height) return;
+  const fitted = camera.k === fitScale() && camera.x === 32 && camera.y === 54;
+  camera.x += (w - width) / 2; camera.y += (h - height) / 2;
+  width = w; height = h;
+  if (fitted) fitCamera();
+  schedule();
+}
 new ResizeObserver(resize).observe(stage);
 resize(); updateExplore(); renderOutline(); applyHash();
