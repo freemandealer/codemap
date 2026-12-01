@@ -120,10 +120,16 @@ test('搜索、键盘、上层、历史与失效深链接', async ({ page }) => 
 });
 test('滚轮会切换语义层次，往返不丢关系；代码滚动不改变相机', async ({ page }) => {
   await page.goto(url); const stage = page.locator('#stage'), box = (await stage.boundingBox())!;
+  const layerToggle = page.getByRole('button', { name: '分层连线', exact: true });
+  const relations = page.locator('#edge-lines .relation');
+  await expect(layerToggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(relations).toHaveCount(4);
   const before = await stage.getAttribute('data-frontier'); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.wheel(0, -600); await page.waitForTimeout(240);
   await expect(stage).not.toHaveAttribute('data-frontier', before!);
+  await expect(relations).toHaveCount(0);
   await expect(stage).toHaveAttribute('data-relation-total', '4');
   await page.locator('#fit').click(); await expect(stage).toHaveAttribute('data-frontier', before!);
+  await expect(relations).toHaveCount(4);
   await page.goto(url + '#v=1&node=n-open'); const level = await page.locator('#zoom-level').textContent(); await page.locator('#details .code-scroll').first().hover(); await page.mouse.wheel(0, 220); await expect(page.locator('#zoom-level')).toHaveText(level!);
 });
 test('关系成员、条件与原文证据可以定位和分享', async ({ page }) => {
@@ -355,6 +361,10 @@ test('窄屏自动布局保留隐藏状态，展开函数后显示局部流程�
   // A straight SVG stroke has a zero-area geometric bounding box.
   await expect(flow).toHaveCSS('visibility', 'visible');
   expect(await flow.evaluate(p => (p as SVGPathElement).getTotalLength())).toBeGreaterThan(0);
+  await expect(page.locator('#edge-lines .relation')).toHaveCount(0);
+  const layers = page.getByRole('button', { name: '分层连线', exact: true });
+  await layers.focus(); await page.keyboard.press('Space');
+  await expect(layers).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('#edge-labels .relation').first()).toHaveAttribute('aria-label', /视口外/);
   const before = await page.locator('#edge-lines .flow').first().getAttribute('d');
   await page.getByRole('button', { name: '放大' }).click();

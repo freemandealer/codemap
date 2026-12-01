@@ -62,23 +62,40 @@ export interface ProjectedEdge {
   id: string; source: Endpoint; target: Endpoint; type: string; claimStatus: string; role: string;
   memberRelationIds: string[]; recursive: boolean;
 }
-export interface Projection {
-  edges: ProjectedEdge[]; internal: Record<string, string[]>; filtered: string[]; offscreen: string[]; overflow: ProjectedEdge[];
-}
-export function projectRelations(map: CodeMap, scene: Scene, expanded: ReadonlySet<string>, options: { types?: ReadonlySet<string>; visible?: ReadonlySet<string>; edgeBudget?: number; selectedRelationId?: string } = {}): Projection {
+function endpointOrigins(map: CodeMap) {
   const entities = indexById(map.entities), ports = indexById(map.ports);
+  return (entityId: string, portId?: string) => (portId && ports[portId]?.detailNodeId) || entities[entityId].canonicalNodeId;
+}
+export function indexRelationLayers(map: CodeMap, scene: Scene): Record<string, string> {
+  const origin = endpointOrigins(map);
+  const layers: Record<string, string> = Object.create(null);
+  for (const relation of map.relations) {
+    const source = scene.nodes[origin(relation.sourceEntityId, relation.sourcePortId)];
+    const target = scene.nodes[origin(relation.targetEntityId, relation.targetPortId)];
+    // A recursive loop belongs with its card. Distinct entities on one card meet inside it.
+    if (source.id === target.id && relation.sourceEntityId === relation.targetEntityId) layers[relation.id] = source.parentId ?? source.id;
+    else {
+      const sourcePath = [...source.ancestors, source.id];
+      layers[relation.id] = sourcePath.reverse().find(id => id === target.id || target.ancestors.includes(id))!;
+    }
+  }
+  return layers;
+}
+export interface Projection {
+  edges: ProjectedEdge[]; internal: Record<string, string[]>; filtered: string[]; otherLayers: string[]; offscreen: string[]; overflow: ProjectedEdge[];
+}
+export function projectRelations(map: CodeMap, scene: Scene, expanded: ReadonlySet<string>, options: { types?: ReadonlySet<string>; visible?: ReadonlySet<string>; inLayer?: (relationId: string) => boolean; edgeBudget?: number; selectedRelationId?: string } = {}): Projection {
+  const origin = endpointOrigins(map);
   const groups = new Map<string, ProjectedEdge>();
-  const result: Projection = { edges: [], internal: Object.create(null), filtered: [], offscreen: [], overflow: [] };
-  const endpoint = (entityId: string, portId?: string) => {
-    const origin = (portId && ports[portId]?.detailNodeId) || entities[entityId].canonicalNodeId;
-    return resolveNode(scene, origin, expanded, portId);
-  };
+  const result: Projection = { edges: [], internal: Object.create(null), filtered: [], otherLayers: [], offscreen: [], overflow: [] };
+  const endpoint = (entityId: string, portId?: string) => resolveNode(scene, origin(entityId, portId), expanded, portId);
   for (const relation of [...map.relations].sort((a, b) => compareId(a.id, b.id))) {
     if (options.types && !options.types.has(relation.type)) { result.filtered.push(relation.id); continue; }
     const source = endpoint(relation.sourceEntityId, relation.sourcePortId), target = endpoint(relation.targetEntityId, relation.targetPortId);
     if (options.visible && !options.visible.has(source.nodeId) && !options.visible.has(target.nodeId)) { result.offscreen.push(relation.id); continue; }
     const recursive = relation.sourceEntityId === relation.targetEntityId;
     if (source.nodeId === target.nodeId && !recursive && !source.boundary && !target.boundary) { (result.internal[source.nodeId] ??= []).push(relation.id); continue; }
+    if (options.inLayer && !options.inLayer(relation.id)) { result.otherLayers.push(relation.id); continue; }
     const key = JSON.stringify([source, target, relation.type, relation.claimStatus, relation.role, recursive]);
     let group = groups.get(key);
     if (!group) { group = { id: `edge:${relation.id}`, source, target, type: relation.type, claimStatus: relation.claimStatus, role: relation.role, recursive, memberRelationIds: [] }; groups.set(key, group); }

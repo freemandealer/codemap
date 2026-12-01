@@ -36,14 +36,53 @@ test('DOM：关系折叠到聚合连线并再次展开时，保留原先点击�
   const openModule = () => document.querySelector<HTMLButtonElement>('[data-outline-node="A"]')!.click();
   const selected = () => [...document.querySelectorAll('#edge-lines .selected')].map(path => path.getAttribute('data-edge'));
 
+  const layers = document.querySelector<HTMLButtonElement>('#layer-edges')!;
+  layers.click();
   openModule();
   document.querySelector<HTMLButtonElement>('.edge-label[data-edge="edge:r2"]')!.click();
+  assert.deepEqual(selected(), ['edge:r2']);
+  layers.click();
+  assert.deepEqual(selected(), []);
+  layers.click();
   assert.deepEqual(selected(), ['edge:r2']);
   document.querySelector<HTMLButtonElement>('#fit')!.click();
   assert.deepEqual(selected(), ['edge:r0']);
   assert.match(document.querySelector('.edge-label[aria-pressed="true"]')!.textContent!, /×3/);
   openModule();
   assert.deepEqual(selected(), ['edge:r2']);
+  assert.deepEqual(errors, []);
+});
+
+test('DOM：进入子层切换实体关系、流程、标签与点击区域，关闭分层后可同时查看', async t => {
+  const map = await graphFixture();
+  map.relations.push({ ...map.relations[0], id: 'local', targetEntityId: 'ea2' });
+  map.flows = [
+    { id: 'outer', ownerNodeId: 'root', fromNodeId: 'a1', toNodeId: 'B', kind: 'next', label: '外层', evidenceIds: ['ev-open'] },
+    { id: 'inner', ownerNodeId: 'A', fromNodeId: 'a1', toNodeId: 'a2', kind: 'next', label: '内层', evidenceIds: ['ev-open'] },
+  ];
+  const { dom, document, errors } = await reader('', false, map);
+  t.after(() => dom.window.close());
+  const click = (selector: string) => document.querySelector<HTMLButtonElement>(selector)!.click();
+  const expectEdges = (...ids: string[]) => {
+    for (const group of ['#edge-lines', '#edge-hits', '#edge-labels']) {
+      assert.deepEqual([...document.querySelectorAll(group + ' [data-edge]')].map(el => el.getAttribute('data-edge')).sort(), [...ids].sort(), group);
+    }
+  };
+  const toggle = document.querySelector<HTMLButtonElement>('#layer-edges')!;
+  assert.equal(toggle.getAttribute('aria-pressed'), 'true');
+  expectEdges('edge:r0', 'flow:outer');
+  click('[data-outline-node="A"]');
+  expectEdges('edge:local', 'flow:inner');
+  toggle.click();
+  assert.equal(toggle.getAttribute('aria-pressed'), 'false');
+  expectEdges('edge:local', 'edge:r0', 'edge:r2', 'flow:inner', 'flow:outer');
+  click('#toggle-edges');
+  toggle.click();
+  assert.ok(document.querySelector('#stage')!.classList.contains('edges-hidden'));
+  click('#toggle-edges');
+  expectEdges('edge:local', 'flow:inner');
+  click('#up');
+  expectEdges('edge:r0', 'flow:outer');
   assert.deepEqual(errors, []);
 });
 
