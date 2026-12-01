@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compileLayout, frontier, projectRelations, projectFlows, rectIn, resolveNode, zoomAt } from '../src/core.js';
+import { compileLayout, frontier, indexRelationLayers, projectRelations, projectFlows, rectIn, resolveNode, zoomAt } from '../src/core.js';
 import { example, graphFixture } from './helpers.js';
 
 test('三条粗线成员拆分、混合深度与反向聚合保留精确 ID 集', async () => {
@@ -26,6 +26,24 @@ test('内部关系、递归、方向、未知与别名分别保留', async () =>
   assert.equal(result.edges.find(e => e.claimStatus === 'unknown')!.memberRelationIds[0], 'unknown'); assert.equal(result.edges.find(e => e.source.nodeId === 'B')!.memberRelationIds[0], 'reverse');
   assert.equal(result.edges.flatMap(e => e.memberRelationIds).filter(id => id === 'r0').length, 1);
 });
+test('关系层级取实际端点的公共区域，其他层的选中关系不会占用绘制预算', async () => {
+  const map = await graphFixture(), scene = compileLayout(map);
+  const base = map.relations[0];
+  map.ports.push({ id: 'detail', entityId: 'ea1', label: '调用点', kind: 'callsite', detailNodeId: 'a-detail' });
+  map.relations.push(
+    { ...base, id: 'local', targetEntityId: 'ea2' },
+    { ...base, id: 'loop', targetEntityId: 'ea1' },
+    { ...base, id: 'port', targetEntityId: 'ea1', sourcePortId: 'detail' },
+  );
+  const layers = indexRelationLayers(map, scene);
+  assert.deepEqual({ ...layers }, { r0: 'root', r1: 'root', r2: 'root', local: 'A', loop: 'A', port: 'a1' });
+  const expanded = new Set(['root', 'A', 'B']);
+  const projection = projectRelations(map, scene, expanded, { inLayer: id => layers[id] === 'A', edgeBudget: 1, selectedRelationId: 'r0' });
+  assert.deepEqual(projection.edges.flatMap(e => e.memberRelationIds), ['local']);
+  assert.deepEqual(projection.overflow.flatMap(e => e.memberRelationIds), ['loop']);
+  assert.deepEqual(projection.otherLayers, ['port', 'r0', 'r1', 'r2']);
+  assert.equal(projectRelations(map, scene, expanded).edges.flatMap(e => e.memberRelationIds).length, map.relations.length);
+});
 test('随机展开、筛选、裁剪和预算状态下全部原子关系恰好归属一个桶', async () => {
   const map = await graphFixture(); for (let i = 0; i < 100; i++) map.relations.push({ ...map.relations[i % 3], id: `copy${i}`, type: i % 2 ? 'read' : 'write' });
   const scene = compileLayout(map); let seed = 1397;
@@ -33,8 +51,8 @@ test('随机展开、筛选、裁剪和预算状态下全部原子关系恰好�
   for (let i = 0; i < 200; i++) {
     const expanded = new Set(map.nodes.filter(() => next() > .5).map(n => n.id));
     const visible = new Set(map.nodes.filter(() => next() > .4).map(n => n.id));
-    const result = projectRelations(map, scene, expanded, { visible, types: new Set(i % 2 ? ['call', 'write'] : ['call', 'read', 'write']), edgeBudget: i % 5 });
-    const ids = [...result.edges.flatMap(e => e.memberRelationIds), ...Object.values(result.internal).flat(), ...result.filtered, ...result.offscreen, ...result.overflow.flatMap(e => e.memberRelationIds)];
+    const result = projectRelations(map, scene, expanded, { visible, types: new Set(i % 2 ? ['call', 'write'] : ['call', 'read', 'write']), inLayer: i % 3 ? undefined : id => id !== 'r0', edgeBudget: i % 5 });
+    const ids = [...result.edges.flatMap(e => e.memberRelationIds), ...Object.values(result.internal).flat(), ...result.filtered, ...result.otherLayers, ...result.offscreen, ...result.overflow.flatMap(e => e.memberRelationIds)];
     assert.equal(new Set(ids).size, map.relations.length); assert.equal(ids.length, map.relations.length); assert.deepEqual(ids.sort(), map.relations.map(r => r.id).sort());
   }
 });

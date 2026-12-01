@@ -1,4 +1,4 @@
-import { compareId, frontier, indexById, intersects, LIMITS, projectFlows, projectRelations, rectIn, zoomAt } from '../core.js';
+import { compareId, frontier, indexById, indexRelationLayers, intersects, LIMITS, projectFlows, projectRelations, rectIn, zoomAt } from '../core.js';
 import type { MapPayload, Rect, Relation, Scene, Snippet } from '../types.js';
 import { autoLayout } from './auto-layout.js';
 import { labelPoints, routeConnections } from './routing.js';
@@ -9,6 +9,7 @@ const payload = JSON.parse(document.getElementById('codemap-data')!.textContent!
 const { map, scene: originalScene, validation } = payload;
 let scene = originalScene, automaticScene: Scene | undefined;
 const nodes = indexById(map.nodes), entities = indexById(map.entities), snippets = indexById(map.snippets), evidence = indexById(map.evidence), relations = indexById(map.relations);
+const relationLayers = indexRelationLayers(map, originalScene);
 const matched = new Set(validation.matchedEvidenceIds);
 const kindLabel: Record<string, string> = { topic: '主题', module: '职责', mechanism: '机制', function: '函数', step: '步骤', code: '源码', boundary: '边界' };
 const claimLabel: Record<string, string> = { source: '源码依据', inferred: '推断', unknown: '未确认', editorial: '阅读编排' };
@@ -17,7 +18,7 @@ const app = document.getElementById('app')!;
 // This template is constant. Every author-controlled value is inserted with textContent.
 app.innerHTML = `<header class="topbar"><a class="brand" href="#" aria-label="CodeMap 回到全图"><span class="brand-icon">⌘</span>CodeMap<span class="version">LOCAL READER</span></a><div class="top-title"></div><button id="theme" aria-label="切换配色">◐</button><button id="share" class="share">分享地图 ↗</button></header>
 <div class="workspace"><aside class="outline-panel"><div class="eyebrow">EXPLORE THE CODE</div><h1 id="title"></h1><p id="question"></p><label class="search-box"><span>⌕</span><input id="search" type="search" placeholder="搜索符号、标题或路径" aria-label="搜索符号、标题或路径"><kbd>/</kbd></label><div id="search-results" aria-label="搜索结果" hidden></div><div class="outline-heading"><span>阅读大纲</span><span id="node-count"></span></div><nav id="outline" aria-label="阅读大纲"></nav><section class="route-section"><div class="eyebrow">SUGGESTED ROUTE</div><p>从问题走到实现</p><button id="route-start">沿推荐路径阅读 <span>→</span></button></section><div class="snapshot-note"><span class="status-dot"></span>离线地图 · 源码已核验<br><small id="snapshot"></small></div></aside>
-<main class="main"><div class="navigation"><button id="outline-toggle" aria-label="切换阅读大纲">☰</button><nav id="breadcrumbs" aria-label="当前位置"></nav><button id="up" title="返回上层（Escape）">↑ 上层</button><button id="details-toggle" aria-label="切换详情">详情</button></div><section id="stage" tabindex="0" aria-label="代码地图；Enter 进入选中节点，+ 或 - 缩放，0 返回全图"><div class="map-context"><span class="eyebrow">CODE LANDSCAPE</span><span id="scope-label"></span></div><svg id="edges" aria-hidden="true"><defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7" fill="currentColor"/></marker></defs><g id="edge-hits"></g><g id="edge-lines"></g></svg><div id="cards"></div><div id="edge-labels"></div><div id="explore-overlay"><button id="explore">点击探索地图 <span>↗</span></button><small>页面滚动保持正常；探索后按 Escape 退出</small></div><div class="map-controls"><button id="zoom-out" aria-label="缩小">−</button><output id="zoom-level">100%</output><button id="zoom-in" aria-label="放大">＋</button><span class="divider"></span><button id="fit" title="适配全图（0）">全图</button><select id="wheel-mode" aria-label="滚轮行为"><option value="zoom">滚轮缩放</option><option value="pan">滚轮平移</option></select><button id="leave-explore" hidden>退出探索</button><button id="fullscreen" aria-label="全屏">⛶</button></div><div class="map-hint">拖动空白平移 · 滚轮缩放 · 双击进入</div></section><footer><button id="auto-layout" aria-pressed="false" aria-controls="cards edges edge-labels" aria-label="自动布局">自动布局 · 关</button><button id="toggle-edges" aria-controls="edges edge-labels" aria-expanded="true">隐藏连线</button><button id="relation-list">关系列表</button><span class="legend-source">实线：源码依据</span><span class="legend-inferred">虚线：推断 / 未确认</span><span id="counts"></span></footer></main>
+<main class="main"><div class="navigation"><button id="outline-toggle" aria-label="切换阅读大纲">☰</button><nav id="breadcrumbs" aria-label="当前位置"></nav><button id="up" title="返回上层（Escape）">↑ 上层</button><button id="details-toggle" aria-label="切换详情">详情</button></div><section id="stage" tabindex="0" aria-label="代码地图；Enter 进入选中节点，+ 或 - 缩放，0 返回全图"><div class="map-context"><span class="eyebrow">CODE LANDSCAPE</span><span id="scope-label"></span></div><svg id="edges" aria-hidden="true"><defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7" fill="currentColor"/></marker></defs><g id="edge-hits"></g><g id="edge-lines"></g></svg><div id="cards"></div><div id="edge-labels"></div><div id="explore-overlay"><button id="explore">点击探索地图 <span>↗</span></button><small>页面滚动保持正常；探索后按 Escape 退出</small></div><div class="map-controls"><button id="zoom-out" aria-label="缩小">−</button><output id="zoom-level">100%</output><button id="zoom-in" aria-label="放大">＋</button><span class="divider"></span><button id="fit" title="适配全图（0）">全图</button><select id="wheel-mode" aria-label="滚轮行为"><option value="zoom">滚轮缩放</option><option value="pan">滚轮平移</option></select><button id="leave-explore" hidden>退出探索</button><button id="fullscreen" aria-label="全屏">⛶</button></div><div class="map-hint">拖动空白平移 · 滚轮缩放 · 双击进入</div></section><footer><button id="auto-layout" aria-pressed="false" aria-controls="cards edges edge-labels" aria-label="自动布局">自动布局 · 关</button><button id="layer-edges" aria-pressed="true" aria-controls="edges edge-labels" aria-label="分层连线" title="开启时只显示当前层的连线，关闭后显示所有层的连线">分层连线 · 开</button><button id="toggle-edges" aria-controls="edges edge-labels" aria-expanded="true">隐藏连线</button><button id="relation-list">关系列表</button><span class="legend-source">实线：源码依据</span><span class="legend-inferred">虚线：推断 / 未确认</span><span id="counts"></span></footer></main>
 <aside id="details" class="details-panel" aria-label="节点与证据详情" tabindex="-1"></aside></div><div id="announcement" class="sr-only" aria-live="polite"></div><div id="toast" role="status" hidden></div><dialog id="share-dialog"><div class="dialog-heading"><h2>分享这张代码地图</h2><button id="close-share" aria-label="关闭分享">×</button></div><p id="share-note"></p><label>当前位置链接<textarea id="share-url" readonly rows="3"></textarea></label><button id="copy-url">复制链接</button><label>iframe 内嵌示例<textarea id="embed-code" readonly rows="7"></textarea></label><p class="muted">将 HTML 放到你已有的静态站点；文件包含本图选择的源码。内嵌时点击探索才接管手势。</p></dialog>`;
 function get<T extends HTMLElement = HTMLElement>(id: string): T { return document.getElementById(id) as T; }
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] { const element = document.createElement(tag); element.className = className; if (text !== undefined) element.textContent = text; return element; }
@@ -38,6 +39,7 @@ get('node-count').textContent = String(map.nodes.length);
 get('snapshot').textContent = `${map.snapshot.kind === 'git' ? map.snapshot.revision!.slice(0, 12) + (map.snapshot.dirty ? ' · 含未提交内容' : '') : map.snapshot.id} · ${map.snapshot.files.length} 个文件`;
 const stage = get('stage'), cards = get('cards'), edgeLabels = get('edge-labels'), edgeLines = document.getElementById('edge-lines')!;
 const edgeHits = document.getElementById('edge-hits')!;
+const layerToggle = get<HTMLButtonElement>('layer-edges');
 // A separate marker lets the selected arrow inherit the stroke palette in WebKit too.
 const arrow = document.getElementById('arrow')!;
 const selectedArrow = arrow.cloneNode(true) as SVGMarkerElement;
@@ -200,9 +202,8 @@ function renderDetails() {
 function showRelation(id: string, write = true) {
   const relation = relations[id]; if (!relation) return;
   selectedRelation = id;
-  const source = entities[relation.sourceEntityId].canonicalNodeId, target = entities[relation.targetEntityId].canonicalNodeId;
-  const sourceChain = [...scene.nodes[source].ancestors, source], targetChain = [...scene.nodes[target].ancestors, target];
-  anchor = sourceChain.filter(node => targetChain.includes(node)).at(-1) ?? map.rootNodeId;
+  const source = entities[relation.sourceEntityId].canonicalNodeId;
+  anchor = relationLayers[id];
   expanded = new Set(scene.nodes[anchor].ancestors); expanded.add(anchor); fitCamera(); selected = source;
   renderBreadcrumbs(); highlightOutline(); render(); renderRelationMembers([id]); if (write) writeHistory();
 }
@@ -335,23 +336,35 @@ function placeEdgeLabels() {
   }
   return hidden;
 }
+function currentLayerOwners(containers: string[], visible: ReadonlySet<string>): Set<string> {
+  // Containers are ordered from the root down. Several branches can share the deepest visible layer.
+  const onScreen = containers.filter(id => visible.has(id));
+  const deepest = onScreen.at(-1);
+  if (!deepest) return new Set([scene.nodes[anchor].parentId ?? anchor]);
+  const depth = scene.nodes[deepest].depth;
+  return new Set(onScreen.filter(id => scene.nodes[id].depth === depth));
+}
 function render() {
   const focusedId = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-node]')?.dataset.node;
   cards.replaceChildren(); edgeLabels.replaceChildren(); edgeHits.replaceChildren(); edgeLines.replaceChildren(); labelCandidates = [];
   const front = frontier(scene, expanded);
   const visible = new Set<string>();
   for (const id of [...front, ...expanded]) { const r = screenRect(id); if (r && intersects(r, { x: 0, y: 0, width, height })) visible.add(id); }
-  const priorityRelation = selectedRelation ?? (pinnedEdge?.kind === 'relation' ? pinnedEdge.memberId : undefined);
-  const projection = projectRelations(map, scene, expanded, { types: enabledTypes, visible, edgeBudget: LIMITS.visibleEdges, selectedRelationId: priorityRelation });
-  const flows = projectFlows(map, scene, expanded);
   const containers = [...expanded].filter(id => scene.nodes[id].children.length && scene.nodes[id].ancestors.every(p => expanded.has(p))).sort((a, b) => scene.nodes[a].depth - scene.nodes[b].depth);
+  const owners = layerToggle.getAttribute('aria-pressed') === 'true' ? currentLayerOwners(containers, visible) : undefined;
+  const priorityRelation = selectedRelation ?? (pinnedEdge?.kind === 'relation' ? pinnedEdge.memberId : undefined);
+  const projection = projectRelations(map, scene, expanded, {
+    types: enabledTypes, visible, selectedRelationId: priorityRelation,
+    inLayer: owners && (id => owners.has(relationLayers[id])),
+  });
+  const flows = projectFlows(map, scene, expanded);
   for (const id of containers) paintCard(id, true, [], 0);
   for (const id of front.slice(0, LIMITS.visibleNodes)) paintCard(id, false, projection.internal[id] ?? [], flows.internal[id]?.length ?? 0);
   const edges: DisplayEdge[] = projection.edges.map(e => ({
     ...e, label: `${e.recursive ? '递归 · ' : ''}${typeLabel[e.type]}`, className: `relation ${e.claimStatus} ${e.role}`, kind: 'relation', memberIds: e.memberRelationIds,
     action: () => { selectedRelation = e.memberRelationIds[0]; renderRelationMembers(e.memberRelationIds); },
   }));
-  const activeFlows = flows.edges.filter(flow => visible.has(flow.source.nodeId) || visible.has(flow.target.nodeId));
+  const activeFlows = flows.edges.filter(flow => (!owners || owners.has(flow.ownerNodeId)) && (visible.has(flow.source.nodeId) || visible.has(flow.target.nodeId)));
   for (const f of activeFlows.slice(0, LIMITS.visibleEdges - edges.length)) {
     edges.push({ ...f, id: `flow:${f.memberFlowIds[0]}`, className: `flow ${f.kind}`, kind: 'flow', memberIds: f.memberFlowIds, action: () => {
       get('details').replaceChildren(el('h2', '', f.label), el('p', '', `局部流程 · ${f.kind} · ${f.memberFlowIds.length} 个成员`), evidenceView(f.memberFlowIds.flatMap(id => map.flows.find(flow => flow.id === id)!.evidenceIds)));
@@ -362,7 +375,7 @@ function render() {
   const internal = Object.values(projection.internal).flat().length, overflow = projection.overflow.flatMap(e => e.memberRelationIds).length;
   const hiddenFlows = Math.max(0, activeFlows.length - Math.max(0, LIMITS.visibleEdges - projection.edges.length));
   const hiddenLabels = placeEdgeLabels();
-  get('counts').textContent = `${visible.size} 个可见区域 · ${map.relations.length} 条实体关系${internal ? ` / 内部 ${internal}` : ''}${projection.filtered.length ? ` / 筛除 ${projection.filtered.length}` : ''}${projection.offscreen.length ? ` / 视口外 ${projection.offscreen.length}` : ''}${overflow ? ` / 预算折叠 ${overflow}` : ''}${hiddenFlows ? ` / 折叠流程 ${hiddenFlows}` : ''}${hiddenLabels ? ` / 收起 ${hiddenLabels} 个标签，见关系列表` : ''}`;
+  get('counts').textContent = `${visible.size} 个可见区域 · ${map.relations.length} 条实体关系${internal ? ` / 内部 ${internal}` : ''}${projection.filtered.length ? ` / 筛除 ${projection.filtered.length}` : ''}${projection.otherLayers.length ? ` / 其他层关系 ${projection.otherLayers.length}` : ''}${projection.offscreen.length ? ` / 视口外 ${projection.offscreen.length}` : ''}${overflow ? ` / 预算折叠 ${overflow}` : ''}${hiddenFlows ? ` / 折叠流程 ${hiddenFlows}` : ''}${hiddenLabels ? ` / 收起 ${hiddenLabels} 个标签，见关系列表` : ''}`;
   get('counts').title = '所有成员可在关系列表中检查；实体关系与局部流程分别计数。';
   get('zoom-level').textContent = `${Math.round(camera.k * 100)}%`;
   stage.dataset.frontier = front.join(','); stage.dataset.expanded = [...expanded].join(','); stage.dataset.relationTotal = String(map.relations.length);
@@ -461,6 +474,12 @@ layoutToggle.addEventListener('click', () => {
   render();
 });
 const edgeToggle = get<HTMLButtonElement>('toggle-edges');
+layerToggle.addEventListener('click', () => {
+  const enabled = layerToggle.getAttribute('aria-pressed') !== 'true';
+  layerToggle.setAttribute('aria-pressed', String(enabled));
+  layerToggle.textContent = enabled ? '分层连线 · 开' : '分层连线 · 关';
+  render();
+});
 edgeToggle.addEventListener('click', () => {
   const hidden = stage.classList.toggle('edges-hidden');
   edgeToggle.textContent = hidden ? '显示连线' : '隐藏连线';
