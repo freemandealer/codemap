@@ -72,8 +72,8 @@ export function indexRelationLayers(map: CodeMap, scene: Scene): Record<string, 
   for (const relation of map.relations) {
     const source = scene.nodes[origin(relation.sourceEntityId, relation.sourcePortId)];
     const target = scene.nodes[origin(relation.targetEntityId, relation.targetPortId)];
-    // A loop belongs with its card. Other connections belong where their endpoint paths meet.
-    if (source.id === target.id) layers[relation.id] = source.parentId ?? source.id;
+    // A recursive loop belongs with its card. Distinct entities on one card meet inside it.
+    if (source.id === target.id && relation.sourceEntityId === relation.targetEntityId) layers[relation.id] = source.parentId ?? source.id;
     else {
       const sourcePath = [...source.ancestors, source.id];
       layers[relation.id] = sourcePath.reverse().find(id => id === target.id || target.ancestors.includes(id))!;

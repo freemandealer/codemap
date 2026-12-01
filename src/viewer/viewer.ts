@@ -89,7 +89,9 @@ function updateLOD() {
     if (!node.children.length || node.ancestors.some(id => !expanded.has(id))) continue;
     const r = screenRect(node.id); if (!r || !intersects(r, visibleRect)) continue;
     const density = Math.min(r.width / node.minExpandWidth, r.height / node.minExpandHeight);
-    if (expanded.has(node.id) && density <= 0.8) { expanded.delete(node.id); changed = true; }
+    // Keep a directly opened region expanded on narrow screens until the reader zooms back out.
+    const keepAnchorOpen = node.id === anchor && camera.k >= fitScale();
+    if (expanded.has(node.id) && density <= 0.8 && !keepAnchorOpen) { expanded.delete(node.id); changed = true; }
     else if (!expanded.has(node.id) && density >= 1 && frontier(scene, expanded).length - 1 + node.children.length <= LIMITS.visibleNodes) { expanded.add(node.id); changed = true; }
   }
   // Rebase before very large camera scales lose precision. Local child coordinates are retained.
@@ -376,7 +378,7 @@ function render() {
   const hiddenFlows = Math.max(0, activeFlows.length - Math.max(0, LIMITS.visibleEdges - projection.edges.length));
   const hiddenLabels = placeEdgeLabels();
   get('counts').textContent = `${visible.size} 个可见区域 · ${map.relations.length} 条实体关系${internal ? ` / 内部 ${internal}` : ''}${projection.filtered.length ? ` / 筛除 ${projection.filtered.length}` : ''}${projection.otherLayers.length ? ` / 其他层关系 ${projection.otherLayers.length}` : ''}${projection.offscreen.length ? ` / 视口外 ${projection.offscreen.length}` : ''}${overflow ? ` / 预算折叠 ${overflow}` : ''}${hiddenFlows ? ` / 折叠流程 ${hiddenFlows}` : ''}${hiddenLabels ? ` / 收起 ${hiddenLabels} 个标签，见关系列表` : ''}`;
-  get('counts').title = '所有成员可在关系列表中检查；实体关系与局部流程分别计数。';
+  get('counts').title = `${get('counts').textContent}。所有成员可在关系列表中检查。`;
   get('zoom-level').textContent = `${Math.round(camera.k * 100)}%`;
   stage.dataset.frontier = front.join(','); stage.dataset.expanded = [...expanded].join(','); stage.dataset.relationTotal = String(map.relations.length);
   if (focusedId) { const focusTarget = cards.querySelector<HTMLButtonElement>(`[data-node="${CSS.escape(focusedId)}"] .card-title`); if (focusTarget) focusTarget.focus({ preventScroll: true }); else stage.focus({ preventScroll: true }); }

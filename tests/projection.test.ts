@@ -29,19 +29,25 @@ test('内部关系、递归、方向、未知与别名分别保留', async () =>
 test('关系层级取实际端点的公共区域，其他层的选中关系不会占用绘制预算', async () => {
   const map = await graphFixture(), scene = compileLayout(map);
   const base = map.relations[0];
+  map.entities.push({ ...map.entities[0], id: 'peer', canonicalNodeId: 'a1' });
   map.ports.push({ id: 'detail', entityId: 'ea1', label: '调用点', kind: 'callsite', detailNodeId: 'a-detail' });
   map.relations.push(
     { ...base, id: 'local', targetEntityId: 'ea2' },
     { ...base, id: 'loop', targetEntityId: 'ea1' },
     { ...base, id: 'port', targetEntityId: 'ea1', sourcePortId: 'detail' },
+    { ...base, id: 'colocated', targetEntityId: 'peer' },
   );
   const layers = indexRelationLayers(map, scene);
-  assert.deepEqual({ ...layers }, { r0: 'root', r1: 'root', r2: 'root', local: 'A', loop: 'A', port: 'a1' });
+  assert.deepEqual({ ...layers }, { r0: 'root', r1: 'root', r2: 'root', local: 'A', loop: 'A', port: 'a1', colocated: 'a1' });
   const expanded = new Set(['root', 'A', 'B']);
   const projection = projectRelations(map, scene, expanded, { inLayer: id => layers[id] === 'A', edgeBudget: 1, selectedRelationId: 'r0' });
   assert.deepEqual(projection.edges.flatMap(e => e.memberRelationIds), ['local']);
   assert.deepEqual(projection.overflow.flatMap(e => e.memberRelationIds), ['loop']);
   assert.deepEqual(projection.otherLayers, ['port', 'r0', 'r1', 'r2']);
+  assert.deepEqual(projection.internal.a1, ['colocated']);
+  expanded.add('a1');
+  const detail = projectRelations(map, scene, expanded, { inLayer: id => layers[id] === 'a1' });
+  assert.deepEqual(detail.edges.flatMap(e => e.memberRelationIds), ['colocated', 'port']);
   assert.equal(projectRelations(map, scene, expanded).edges.flatMap(e => e.memberRelationIds).length, map.relations.length);
 });
 test('随机展开、筛选、裁剪和预算状态下全部原子关系恰好归属一个桶', async () => {
